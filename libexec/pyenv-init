@@ -60,6 +60,58 @@ if [ -z "$shell" ]; then
   shell="${shell%%-*}"
 fi
 
+_discovered_commands=()
+discover_sh_commands() {
+  [ ${#_discovered_commands[@]} -gt 0 ] && return
+  shopt -s nullglob
+  local _seen=" " _p _f _cmd
+  IFS=: read -ra _paths <<< "$PATH"
+  for _p in "${_paths[@]}"; do
+    for _f in "$_p"/pyenv-sh-*; do
+      _cmd="${_f##*/pyenv-sh-}"
+      [[ "$_seen" == *" $_cmd "* ]] || { _discovered_commands+=("$_cmd"); _seen+="$_cmd "; }
+    done
+  done
+  shopt -u nullglob
+}
+
+compute_cache_key() {
+  discover_sh_commands
+  local IFS=","
+  local _commands_key="${_discovered_commands[*]}"
+  IFS=" "
+  local _flags=""
+  [ -n "$no_push_path" ] && _flags="${_flags}.no-push-path"
+  [ -n "$no_rehash" ] && _flags="${_flags}.no-rehash"
+  _cache_key="# pyenv-init-cache v1 root=${PYENV_ROOT} prefix=${_PYENV_INSTALL_PREFIX} shell=${shell} flags=${_flags:-.} commands=${_commands_key}"
+  _cache_suffix="${shell}${_flags}"
+}
+
+try_cache() {
+  local cache_file="${PYENV_ROOT}/cache/init.${_cache_suffix}"
+  [ -f "$cache_file" ] || return 1
+  [ "$cache_file" -nt "${BASH_SOURCE[0]}" ] || return 1
+  local cached_key
+  IFS= read -r cached_key < "$cache_file"
+  [ "$cached_key" = "$_cache_key" ] || return 1
+  cat "$cache_file"
+}
+
+write_cache() {
+  local output cache_dir="${PYENV_ROOT}/cache"
+  output="$(
+    echo "$_cache_key"
+    print_path
+    print_env
+    print_completion
+    print_rehash
+    print_shell_function
+  )"
+  printf '%s\n' "$output"
+  mkdir -p "$cache_dir" 2>/dev/null &&
+    printf '%s\n' "$output" > "${cache_dir}/init.${_cache_suffix}" 2>/dev/null || true
+}
+
 function main() {
   case "$mode" in
   "help")
@@ -73,11 +125,9 @@ function main() {
     ;;
   "print")
     init_dirs
-    print_path
-    print_env
-    print_completion
-    print_rehash
-    print_shell_function
+    compute_cache_key
+    if try_cache; then exit 0; fi
+    write_cache
     exit 0
     ;;
   "detect-shell")
@@ -300,7 +350,8 @@ function print_rehash() {
 }
 
 function print_shell_function() {
-  commands=(`pyenv-commands --sh`)
+  discover_sh_commands
+  commands=("${_discovered_commands[@]}")
   case "$shell" in
   fish )
     echo \

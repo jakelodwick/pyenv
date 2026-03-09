@@ -224,19 +224,13 @@ echo "\$Env:PATH"
 }
 
 @test "outputs sh-compatible case syntax" {
-  create_stub pyenv-commands <<!
-echo -e 'activate\ndeactivate\nrehash\nshell'
-!
+  # Create plugin-provided sh- commands on PATH (stubs dir is first on PATH)
+  create_stub pyenv-sh-activate ""
+  create_stub pyenv-sh-deactivate ""
   run pyenv-init - bash
   assert_success
+  # stubs dir comes before libexec on PATH, so activate/deactivate appear first
   assert_line '  activate|deactivate|rehash|shell)'
-
-  create_stub pyenv-commands <<!
-echo
-!
-  run pyenv-init - bash
-  assert_success
-  assert_line '  /)'
 }
 
 @test "outputs fish-specific syntax (fish)" {
@@ -251,4 +245,73 @@ echo
   assert_success
   refute_line '  switch "$command"'
   refute_line '  case "$command" in'
+}
+
+# --- Cache tests ---
+
+@test "cache file created on first run" {
+  run pyenv-init - bash
+  assert_success
+  assert [ -f "${PYENV_ROOT}/cache/init.bash" ]
+  # First line is the cache key header
+  run head -1 "${PYENV_ROOT}/cache/init.bash"
+  assert_success
+  [[ "$output" == "# pyenv-init-cache v1 "* ]]
+}
+
+@test "cache hit produces identical output" {
+  run pyenv-init - bash
+  assert_success
+  local first_output="$output"
+  run pyenv-init - bash
+  assert_success
+  assert_output "$first_output"
+}
+
+@test "cache invalidated by PYENV_ROOT change" {
+  run pyenv-init - bash
+  assert_success
+  local first_output="$output"
+  # Change PYENV_ROOT
+  local new_root="${PYENV_TEST_DIR}/other-root"
+  mkdir -p "${new_root}/"{shims,versions}
+  PYENV_ROOT="$new_root" run pyenv-init - bash
+  assert_success
+  # Output should reference the new root
+  assert_line "export PATH=\"${new_root}/shims:\${PATH}\""
+}
+
+@test "cache invalidated by new plugin sh-command" {
+  run pyenv-init - bash
+  assert_success
+  refute_line '  myplugin|rehash|shell)'
+  # Add a plugin sh-command
+  create_stub pyenv-sh-myplugin ""
+  run pyenv-init - bash
+  assert_success
+  assert_line '  myplugin|rehash|shell)'
+}
+
+@test "separate cache file for --no-rehash" {
+  run pyenv-init - --no-rehash bash
+  assert_success
+  assert [ -f "${PYENV_ROOT}/cache/init.bash.no-rehash" ]
+  refute_line "command pyenv rehash"
+}
+
+@test "separate cache file for --no-push-path" {
+  run pyenv-init - --no-push-path bash
+  assert_success
+  assert [ -f "${PYENV_ROOT}/cache/init.bash.no-push-path" ]
+}
+
+@test "cache graceful degradation on write failure" {
+  mkdir -p "${PYENV_ROOT}/cache"
+  chmod -w "${PYENV_ROOT}/cache"
+  run pyenv-init - bash
+  assert_success
+  # Output should still contain valid init content
+  assert_line 'export PYENV_SHELL=bash'
+  assert_line 'command pyenv rehash'
+  chmod +w "${PYENV_ROOT}/cache"
 }

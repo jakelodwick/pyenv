@@ -176,3 +176,17 @@ _PYENV_SHIM_PATH=${PYENV_TEST_DIR}/alt-shim
 _PYENV_SHIM_PATH=
 !
 }
+
+@test "rehash does not remove init cache files" {
+  mkdir -p "${PYENV_ROOT}/cache"
+  touch "${PYENV_ROOT}/cache/init.bash"
+  touch "${PYENV_ROOT}/cache/init.zsh"
+
+  run pyenv-rehash
+  assert_success
+
+  # Cache files survive rehash; init cache depends on pyenv-init mtime
+  # and cache key, not on shim contents
+  assert [ -f "${PYENV_ROOT}/cache/init.bash" ]
+  assert [ -f "${PYENV_ROOT}/cache/init.zsh" ]
+}
