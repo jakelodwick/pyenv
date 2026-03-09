@@ -222,6 +222,9 @@ function print_path() {
         echo '$Env:PATH="$(($Env:PATH -split '"':'"' | where { -not ($_ -match '"'${PYENV_ROOT}/shims'"') }) -join '"':'"')"'
         print_path_prepend_shims
         ;;
+      zsh )
+        echo 'path=("'"${PYENV_ROOT}"'/shims" ${path:#'"${PYENV_ROOT}"'/shims})'
+        ;;
       * )
         # Some distros (notably Debian-based) set Bash's SSH_SOURCE_BASHRC compilation option
         # that makes it source `bashrc` under SSH even when not interactive.
